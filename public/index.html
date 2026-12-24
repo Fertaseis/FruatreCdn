@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="FruatreCdn — CDN ringan untuk file statis kamu. Upload, bagikan, selesai." />
+  <title>FruatreCdn</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Fruatre<span>Cdn</span></span>
+    </a>
+    <div class="topbar-meta">
+      <span class="pill" id="health-pill">checking…</span>
+      <span class="pill ghost" id="storage-pill">—</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">STATIC FILE CDN · TEMPORARY</p>
+      <h1>Upload sekali,<br /><em>bagikan selamanya.</em></h1>
+      <p class="lede">
+        Tempat singkat untuk file statis kamu — gambar, video, font, apa saja.
+        Ringan, cepat, tanpa basa-basi.
+      </p>
+
+      <div
+        class="dropzone"
+        id="dropzone"
+        tabindex="0"
+        role="button"
+        aria-label="Upload file"
+      >
+        <input type="file" id="file-input" hidden multiple />
+        <div class="dropzone-inner" id="dropzone-idle">
+          <svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
+            <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+          </svg>
+          <p class="dz-title">Drop file di sini, atau <button type="button" class="link" id="browse-btn">pilih file</button></p>
+          <p class="dz-hint">Maks. <span id="max-size">50</span> MB per file · semua ekstensi didukung</p>
+        </div>
+        <div class="dropzone-progress hidden" id="dropzone-progress">
+          <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+          <p class="dz-hint" id="progress-text">Mengunggah…</p>
+        </div>
+      </div>
+
+      <p class="dz-error hidden" id="upload-error" role="alert"></p>
+    </section>
+
+    <section class="files">
+      <div class="files-head">
+        <h2>File terbaru</h2>
+        <button type="button" class="btn ghost" id="refresh-btn" aria-label="Muat ulang daftar file">
+          Muat ulang
+        </button>
+      </div>
+
+      <div class="empty hidden" id="empty-state">
+        <p>Belum ada file. Upload sesuatu dulu.</p>
+      </div>
+
+      <ul class="file-list hidden" id="file-list"></ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>FruatreCdn · layanan sementara, file bisa kapan saja dibersihkan.</p>
+    <p class="foot-dim">Health check: <code>/healthz</code> · API: <code>POST /api/upload</code></p>
+  </footer>
+
+  <template id="file-row-tpl">
+    <li class="file-row">
+      <div class="file-icon" data-icon></div>
+      <div class="file-info">
+        <p class="file-name" data-name></p>
+        <p class="file-meta"><span data-size></span> · <span data-time></span> · <span data-type></span></p>
+      </div>
+      <div class="file-actions">
+        <button type="button" class="btn small" data-copy>Salin URL</button>
+        <a class="btn small ghost" data-open target="_blank" rel="noopener">Buka</a>
+        <button type="button" class="btn small danger" data-delete>Hapus</button>
+      </div>
+    </li>
+  </template>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
