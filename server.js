@@ -13,7 +13,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const META_FILE = path.join(DATA_DIR, "meta.json");
 const AUTH_TOKEN = process.env.AUTH_TOKEN || "";
-const MAX_FILE_SIZE = Number(process.env.MAX_FILE_SIZE || 50 * 1024 * 1024);
+const MAX_FILE_SIZE = Number(process.env.MAX_FILE_SIZE || 900 * 1024 * 1024);
 const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
 
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -66,7 +66,12 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "64kb" }));
 
 app.get("/healthz", (_req, res) => {
-  res.json({ ok: true, service: "fruatre-cdn", uptime: Math.round(process.uptime()) });
+  res.json({
+    ok: true,
+    service: "fruatre-cdn",
+    uptime: Math.round(process.uptime()),
+    maxFileSize: MAX_FILE_SIZE,
+  });
 });
 
 app.post("/api/upload", requireAuth, (req, res) => {

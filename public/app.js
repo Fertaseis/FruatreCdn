@@ -215,6 +215,9 @@ async function checkHealth() {
     healthPill.textContent = data.ok ? "operational" : "degraded";
     healthPill.classList.toggle("ok", !!data.ok);
     healthPill.classList.toggle("bad", !data.ok);
+    if (data.maxFileSize) {
+      document.getElementById("max-size").textContent = String(Math.round(data.maxFileSize / (1024 * 1024)));
+    }
   } catch {
     healthPill.textContent = "offline";
     healthPill.classList.add("bad");

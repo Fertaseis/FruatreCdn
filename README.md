@@ -38,7 +38,7 @@ Salin `.env.example` ke `.env` lalu isi sesuai kebutuhan:
 
 - `PORT` — port server (default `3000`)
 - `AUTH_TOKEN` — token opsional untuk proteksi API
-- `MAX_FILE_SIZE` — batas ukuran file (default 50MB)
+- `MAX_FILE_SIZE` — batas ukuran file (default 900MB)
 - `PUBLIC_BASE_URL` — base URL publik untuk link file
 
 ## Deploy
