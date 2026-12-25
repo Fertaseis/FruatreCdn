@@ -3,18 +3,31 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="FruatreCdn — CDN ringan untuk file statis kamu. Upload, bagikan, selesai." />
-  <title>FruatreCdn</title>
+  <title>FruatreCdn — Upload file, langsung dapat URL</title>
+  <meta name="description" content="CDN file statis sementara. Upload apa saja sampai 900MB, langsung dapat URL publik. Tanpa ribet, tanpa akun." />
+  <meta name="theme-color" content="#0b0c0e" />
+  <meta name="color-scheme" content="dark" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="FruatreCdn" />
+  <meta property="og:title" content="FruatreCdn — Upload file, langsung dapat URL" />
+  <meta property="og:description" content="CDN file statis sementara. Upload apa saja sampai 900MB, langsung dapat URL publik." />
+  <meta property="og:image" content="/favicon.svg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="FruatreCdn — Upload file, langsung dapat URL" />
+  <meta name="twitter:description" content="CDN file statis sementara. Upload apa saja sampai 900MB, langsung dapat URL publik." />
+
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/favicon.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="bg-glow" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
 
   <header class="topbar">
-    <a class="brand" href="/">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">Fruatre<span>Cdn</span></span>
+    <a class="brand" href="/" aria-label="FruatreCdn beranda">
+      <img class="brand-mark" src="/favicon.svg" width="34" height="34" alt="" />
+      <span class="brand-word">fruatre<b>cdn</b></span>
     </a>
     <div class="topbar-meta">
       <span class="pill" id="health-pill">checking…</span>
@@ -24,13 +37,26 @@
 
   <main class="wrap">
     <section class="hero">
-      <p class="eyebrow">STATIC FILE CDN · TEMPORARY</p>
-      <h1>Upload sekali,<br /><em>bagikan selamanya.</em></h1>
-      <p class="lede">
-        Tempat singkat untuk file statis kamu — gambar, video, font, apa saja.
-        Ringan, cepat, tanpa basa-basi.
-      </p>
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="dot"></span> STATIC FILE CDN · LAYANAN SEMENTARA</p>
+        <h1>File masuk.<br /><em>URL keluar.</em></h1>
+        <p class="lede">
+          Tempat nempel file statis kamu — gambar, video, font, archive, apa saja.
+          Satu upload, satu link, langsung ke mana aja.
+        </p>
+      </div>
 
+      <div class="hero-side">
+        <ul class="spec-list" aria-label="Spesifikasi">
+          <li><span>MAX / FILE</span><strong>900 MB</strong></li>
+          <li><span>FORMAT</span><strong>Semua ekstensi</strong></li>
+          <li><span>CACHE</span><strong>Immutable · 1 thn</strong></li>
+          <li><span>AKUN</span><strong>Tidak perlu</strong></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="stage">
       <div
         class="dropzone"
         id="dropzone"
@@ -38,15 +64,17 @@
         role="button"
         aria-label="Upload file"
       >
+        <span class="sticker" aria-hidden="true">DROP IT ↓</span>
         <input type="file" id="file-input" hidden multiple />
+
         <div class="dropzone-inner" id="dropzone-idle">
-          <svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
-            <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
-          </svg>
-          <p class="dz-title">Drop file di sini, atau <button type="button" class="link" id="browse-btn">pilih file</button></p>
+          <div class="dz-glyph" aria-hidden="true">
+            <img src="/favicon.svg" width="44" height="44" alt="" />
+          </div>
+          <p class="dz-title">Tarik file ke sini, atau <button type="button" class="link" id="browse-btn">pilih dari perangkat</button></p>
           <p class="dz-hint">Maks. <span id="max-size">900</span> MB per file · semua ekstensi didukung</p>
         </div>
+
         <div class="dropzone-progress hidden" id="dropzone-progress">
           <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
           <p class="dz-hint" id="progress-text">Mengunggah…</p>
@@ -54,14 +82,19 @@
       </div>
 
       <p class="dz-error hidden" id="upload-error" role="alert"></p>
+
+      <div class="marquee" aria-hidden="true">
+        <div class="marquee-track">
+          <span>.mp4</span><span>.png</span><span>.webp</span><span>.woff2</span><span>.mp3</span><span>.pdf</span><span>.zip</span><span>.svg</span><span>.json</span><span>.gif</span><span>.webm</span><span>.ttf</span><span>.7z</span><span>.avif</span><span>.wav</span><span>.iso</span><span>.xyz</span><span>.apk</span>
+          <span>.mp4</span><span>.png</span><span>.webp</span><span>.woff2</span><span>.mp3</span><span>.pdf</span><span>.zip</span><span>.svg</span><span>.json</span><span>.gif</span><span>.webm</span><span>.ttf</span><span>.7z</span><span>.avif</span><span>.wav</span><span>.iso</span><span>.xyz</span><span>.apk</span>
+        </div>
+      </div>
     </section>
 
     <section class="files">
       <div class="files-head">
-        <h2>File terbaru</h2>
-        <button type="button" class="btn ghost" id="refresh-btn" aria-label="Muat ulang daftar file">
-          Muat ulang
-        </button>
+        <h2><span class="idx">02</span> File terbaru</h2>
+        <button type="button" class="btn ghost" id="refresh-btn">Muat ulang</button>
       </div>
 
       <div class="empty hidden" id="empty-state">
@@ -73,8 +106,12 @@
   </main>
 
   <footer class="foot">
-    <p>FruatreCdn · layanan sementara, file bisa kapan saja dibersihkan.</p>
-    <p class="foot-dim">Health check: <code>/healthz</code> · API: <code>POST /api/upload</code></p>
+    <div class="foot-brand">
+      <img src="/favicon.svg" width="22" height="22" alt="" />
+      <span>fruatre<b>cdn</b></span>
+    </div>
+    <p>Layanan sementara · file bisa kapan saja dibersihkan</p>
+    <p class="foot-dim"><code>/healthz</code> · <code>POST /api/upload</code> · <code>GET /api/files</code></p>
   </footer>
 
   <template id="file-row-tpl">
