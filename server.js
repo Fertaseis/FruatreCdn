@@ -42,19 +42,11 @@ function maxTtlForSize(sizeBytes) {
   return sizeBytes >= BIG_FILE_BYTES ? Math.min(HARD_CAP_SECONDS, MAX_TTL_SECONDS) : MAX_TTL_SECONDS;
 }
 
-// AUTH_TOKEN wajib untuk list/delete/stats. Kalau kosong, generate & simpan.
-let AUTH_TOKEN = (process.env.AUTH_TOKEN || "").trim();
+// AUTH_TOKEN wajib untuk list/delete/stats. Default: "anjay".
+let AUTH_TOKEN = (process.env.AUTH_TOKEN || "").trim() || "anjay";
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-if (!AUTH_TOKEN) {
-  try {
-    AUTH_TOKEN = fs.readFileSync(TOKEN_FILE, "utf8").trim();
-  } catch {
-    AUTH_TOKEN = crypto.randomBytes(24).toString("hex");
-    fs.writeFileSync(TOKEN_FILE, AUTH_TOKEN, { mode: 0o600 });
-  }
-  console.log(`[auth] AUTH_TOKEN tidak di-set — memakai token tersimpan di ${TOKEN_FILE}`);
-  console.log(`[auth] API key kamu: ${AUTH_TOKEN}`);
-}
+try { fs.writeFileSync(TOKEN_FILE, AUTH_TOKEN, { mode: 0o600 }); } catch {}
+console.log(`[auth] API key: ${AUTH_TOKEN}`);
 
 function loadJson(file, fallback) {
   try {
@@ -494,7 +486,14 @@ async function serveFile(req, res) {
 app.get("/f/:id/:filename", serveFile);
 app.get("/f/:id", serveFile);
 
-app.use(express.static(path.join(__dirname, "public"), { index: "index.html", maxAge: "1h", etag: true, lastModified: true }));
+// panel admin — tidak di-link dari mana pun; akses langsung /admin
+app.get("/admin", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  res.sendFile(path.join(__dirname, "public", "admin.html"));
+});
+
+app.use(express.static(path.join(__dirname, "public"), { index: "index.html", maxAge: 0, etag: true, lastModified: true }));
 
 app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err.message || "Internal server error" });

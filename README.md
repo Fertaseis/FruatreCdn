@@ -8,13 +8,13 @@ CDN file statis sementara — upload, bagikan lewat URL. Nama: **FruatreCdn**.
 - **Expired**:
   - file **< 500MB** → maks **7 hari**
   - file **≥ 500MB** → maks **2 menit**
-- **Daftar file & kelola**: butuh **API key** (token otomatis dibuat di `data/.token` kalau `AUTH_TOKEN` kosong)
+- **Daftar file & kelola**: butuh **API key** (default `anjay`)
 
 ## Fitur
 
 - Upload drag & drop, multi-file, custom nama file
 - Upload via URL remote (SSRF guard)
-- Daftar file privat + cari/filter/sort + thumbnail gambar
+- **Panel admin tersembunyi** di `/admin` (tidak di-link dari halaman utama) — daftar file, cari/filter/sort, thumbnail, hapus
 - Statistik: jumlah file, terpakai, total upload, total unduhan, bandwidth
 - Rate limit upload per IP
 - Quota opsional: `MAX_FILES`, `MAX_STORAGE_BYTES`
@@ -29,7 +29,7 @@ npm install
 node server.js
 ```
 
-Buka `http://localhost:3000`. Lihat **API key** di log console (atau file `data/.token`).
+Buka `http://localhost:3000` untuk upload. Kelola file langsung ke `http://localhost:3000/admin` (API key default: `anjay`).
 
 ## API
 
@@ -50,7 +50,7 @@ Auth: header `x-api-token: <API key>`.
 ## Konfigurasi (`.env`)
 
 - `PORT`, `HOST`
-- `AUTH_TOKEN` — API key (opsional; kalau kosong di-generate)
+- `AUTH_TOKEN` — API key admin (default: `anjay`)
 - `MAX_FILE_SIZE` — default `524288000` (500MB)
 - `FILE_TTL_SECONDS` / `MAX_TTL_SECONDS` — default `604800` (7 hari)
 - `MAX_FILES`, `MAX_STORAGE_BYTES` — kuota (0 = tanpa batas)

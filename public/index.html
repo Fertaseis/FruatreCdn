@@ -64,7 +64,7 @@
           <li><span>MAX / FILE</span><strong id="spec-max">500 MB</strong></li>
           <li><span>FORMAT</span><strong>Semua ekstensi</strong></li>
           <li><span>EXPIRED</span><strong>≤500MB: 7 hari · ≥500MB: 2 menit</strong></li>
-          <li><span>AKSES</span><strong>Publik · API key utk kelola</strong></li>
+          <li><span>AKSES</span><strong>Publik · tanpa login</strong></li>
         </ul>
       </div>
     </section>
@@ -113,6 +113,14 @@
 
       <p class="dz-error hidden" id="upload-error" role="alert"></p>
 
+      <div class="upload-results hidden" id="upload-results" aria-live="polite">
+        <div class="results-head">
+          <span class="results-label">HASIL UPLOAD</span>
+          <button type="button" class="btn ghost small" id="results-clear">Tutup</button>
+        </div>
+        <ul class="results-list" id="results-list"></ul>
+      </div>
+
       <form class="url-bar" id="url-form">
         <span class="url-bar-label">ATAU</span>
         <input type="url" id="url-input" class="url-input" placeholder="Tempel URL file langsung (https://…)" required />
@@ -124,59 +132,6 @@
           <span>.mp4</span><span>.png</span><span>.webp</span><span>.woff2</span><span>.mp3</span><span>.pdf</span><span>.zip</span><span>.svg</span><span>.json</span><span>.gif</span><span>.webm</span><span>.ttf</span><span>.7z</span><span>.avif</span><span>.wav</span><span>.iso</span><span>.xyz</span><span>.apk</span>
           <span>.mp4</span><span>.png</span><span>.webp</span><span>.woff2</span><span>.mp3</span><span>.pdf</span><span>.zip</span><span>.svg</span><span>.json</span><span>.gif</span><span>.webm</span><span>.ttf</span><span>.7z</span><span>.avif</span><span>.wav</span><span>.iso</span><span>.xyz</span><span>.apk</span>
         </div>
-      </div>
-    </section>
-
-    <section class="files" id="files-section">
-      <div class="files-head">
-        <h2><span class="idx">02</span> File kamu</h2>
-        <button type="button" class="btn ghost" id="refresh-btn">Muat ulang</button>
-      </div>
-
-      <div class="auth-gate" id="auth-gate">
-        <div class="auth-card">
-          <p class="auth-title">Daftar file dilindungi API key</p>
-          <p class="auth-desc">File terbaru bersifat privat. Masukkan API key (lihat log server) untuk melihat &amp; mengelola file.</p>
-          <form class="auth-form" id="auth-form">
-            <input type="password" id="token-input" class="mini-input grow" placeholder="API key…" autocomplete="off" />
-            <button type="submit" class="btn acid">Simpan</button>
-            <button type="button" class="btn ghost" id="auth-clear" title="Hapus key tersimpan">Reset</button>
-          </form>
-          <p class="auth-hint">Key disimpan lokal di browser kamu, dikirim sebagai header <code>x-api-token</code>.</p>
-        </div>
-      </div>
-
-      <div class="dashboard hidden" id="dashboard">
-        <div class="stats-row" id="stats-row">
-          <div class="stat-card"><span class="stat-label">File</span><strong id="stat-files">—</strong></div>
-          <div class="stat-card"><span class="stat-label">Terpakai</span><strong id="stat-storage">—</strong></div>
-          <div class="stat-card"><span class="stat-label">Upload</span><strong id="stat-uploads">—</strong></div>
-          <div class="stat-card"><span class="stat-label">Unduhan</span><strong id="stat-downloads">—</strong></div>
-        </div>
-
-        <div class="toolbar">
-          <input type="search" id="search-input" class="mini-input grow" placeholder="Cari nama file…" />
-          <select id="filter-type" class="ttl-select soft">
-            <option value="">Semua tipe</option>
-            <option value="image">Gambar</option>
-            <option value="video">Video</option>
-            <option value="audio">Audio</option>
-            <option value="text">Teks / Code</option>
-            <option value="other">Lainnya</option>
-          </select>
-          <select id="sort-by" class="ttl-select soft">
-            <option value="new">Terbaru</option>
-            <option value="old">Terlama</option>
-            <option value="name">Nama A–Z</option>
-            <option value="size">Terbesar</option>
-          </select>
-        </div>
-
-        <div class="empty hidden" id="empty-state">
-          <p>Belum ada file. Upload sesuatu dulu.</p>
-        </div>
-
-        <ul class="file-list hidden" id="file-list"></ul>
       </div>
     </section>
   </main>
@@ -193,26 +148,6 @@
       <code>POST /api/upload</code>
     </p>
   </footer>
-
-  <template id="file-row-tpl">
-    <li class="file-row">
-      <div class="file-thumb" data-thumb hidden><img alt="" /></div>
-      <div class="file-icon" data-icon></div>
-      <div class="file-info">
-        <p class="file-name" data-name></p>
-        <p class="file-meta">
-          <span data-size></span> · <span data-time></span> · <span data-type></span>
-          · <span class="file-exp" data-exp></span>
-          · <span data-dl></span>
-        </p>
-      </div>
-      <div class="file-actions">
-        <button type="button" class="btn small" data-copy>Salin URL</button>
-        <a class="btn small ghost" data-open target="_blank" rel="noopener">Buka</a>
-        <button type="button" class="btn small danger" data-delete>Hapus</button>
-      </div>
-    </li>
-  </template>
 
   <div class="toast hidden" id="toast" role="status"></div>
 
