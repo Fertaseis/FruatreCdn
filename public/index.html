@@ -1,25 +1,35 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FruatreCdn — Upload file, langsung dapat URL</title>
-  <meta name="description" content="CDN file statis sementara. Upload apa saja sampai 900MB, langsung dapat URL publik. Tanpa ribet, tanpa akun." />
+  <meta name="description" content="FruatreCdn — CDN file statis sementara. Upload sampai 500MB, atur expired sampai 7 hari, langsung dapat URL publik." />
   <meta name="theme-color" content="#0b0c0e" />
-  <meta name="color-scheme" content="dark" />
+  <meta name="color-scheme" content="dark light" />
 
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="FruatreCdn" />
   <meta property="og:title" content="FruatreCdn — Upload file, langsung dapat URL" />
-  <meta property="og:description" content="CDN file statis sementara. Upload apa saja sampai 900MB, langsung dapat URL publik." />
+  <meta property="og:description" content="CDN file statis sementara. Upload sampai 500MB, expired maks 7 hari." />
   <meta property="og:image" content="/favicon.svg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="FruatreCdn — Upload file, langsung dapat URL" />
-  <meta name="twitter:description" content="CDN file statis sementara. Upload apa saja sampai 900MB, langsung dapat URL publik." />
+  <meta name="twitter:description" content="CDN file statis sementara. Upload sampai 500MB, expired maks 7 hari." />
 
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/favicon.svg" />
   <link rel="stylesheet" href="/styles.css" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("fruatre-theme");
+        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+        else if (window.matchMedia("(prefers-color-scheme: light)").matches)
+          document.documentElement.setAttribute("data-theme", "light");
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <div class="grain" aria-hidden="true"></div>
@@ -27,31 +37,34 @@
   <header class="topbar">
     <a class="brand" href="/" aria-label="FruatreCdn beranda">
       <img class="brand-mark" src="/favicon.svg" width="34" height="34" alt="" />
-      <span class="brand-word">fruatre<b>cdn</b></span>
+      <span class="brand-word">Fruatre<b>Cdn</b></span>
     </a>
     <div class="topbar-meta">
       <span class="pill" id="health-pill">checking…</span>
-      <span class="pill ghost" id="storage-pill">—</span>
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="Ganti tema" title="Ganti tema">
+        <svg class="ic-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4l1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4l1.4-1.4"/></svg>
+        <svg class="ic-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>
+      </button>
     </div>
   </header>
 
   <main class="wrap">
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="dot"></span> STATIC FILE CDN · LAYANAN SEMENTARA</p>
+        <p class="eyebrow"><span class="dot"></span> STATIC FILE CDN · EXPIRED MAKS 7 HARI</p>
         <h1>File masuk.<br /><em>URL keluar.</em></h1>
         <p class="lede">
-          Tempat nempel file statis kamu — gambar, video, font, archive, apa saja.
-          Satu upload, satu link, langsung ke mana aja.
+          <b>FruatreCdn</b> — tempat nempel file statis kamu. Satu upload, satu link.
+          Atur sendiri kapan expirednya.
         </p>
       </div>
 
       <div class="hero-side">
         <ul class="spec-list" aria-label="Spesifikasi">
-          <li><span>MAX / FILE</span><strong>900 MB</strong></li>
+          <li><span>MAX / FILE</span><strong id="spec-max">500 MB</strong></li>
           <li><span>FORMAT</span><strong>Semua ekstensi</strong></li>
-          <li><span>CACHE</span><strong>Immutable · 1 thn</strong></li>
-          <li><span>AKUN</span><strong>Tidak perlu</strong></li>
+          <li><span>EXPIRED</span><strong>≤500MB: 7 hari · ≥500MB: 2 menit</strong></li>
+          <li><span>AKSES</span><strong>Publik · API key utk kelola</strong></li>
         </ul>
       </div>
     </section>
@@ -72,7 +85,24 @@
             <img src="/favicon.svg" width="44" height="44" alt="" />
           </div>
           <p class="dz-title">Tarik file ke sini, atau <button type="button" class="link" id="browse-btn">pilih dari perangkat</button></p>
-          <p class="dz-hint">Maks. <span id="max-size">900</span> MB per file · semua ekstensi didukung</p>
+          <p class="dz-hint">Maks. <span id="max-size">500</span> MB per file · semua ekstensi didukung</p>
+
+          <div class="dz-options" onclick="event.stopPropagation()">
+            <label class="ttl-row">
+              <span>kedaluwarsa</span>
+              <select id="ttl-select" class="ttl-select">
+                <option value="3600">1 jam</option>
+                <option value="21600">6 jam</option>
+                <option value="86400">24 jam</option>
+                <option value="259200">3 hari</option>
+                <option value="604800" selected>7 hari (maks)</option>
+              </select>
+            </label>
+            <label class="ttl-row">
+              <span>nama file</span>
+              <input type="text" id="custom-name" class="mini-input" placeholder="opsional" maxlength="80" />
+            </label>
+          </div>
         </div>
 
         <div class="dropzone-progress hidden" id="dropzone-progress">
@@ -83,6 +113,12 @@
 
       <p class="dz-error hidden" id="upload-error" role="alert"></p>
 
+      <form class="url-bar" id="url-form">
+        <span class="url-bar-label">ATAU</span>
+        <input type="url" id="url-input" class="url-input" placeholder="Tempel URL file langsung (https://…)" required />
+        <button type="submit" class="btn acid" id="url-btn">Ambil</button>
+      </form>
+
       <div class="marquee" aria-hidden="true">
         <div class="marquee-track">
           <span>.mp4</span><span>.png</span><span>.webp</span><span>.woff2</span><span>.mp3</span><span>.pdf</span><span>.zip</span><span>.svg</span><span>.json</span><span>.gif</span><span>.webm</span><span>.ttf</span><span>.7z</span><span>.avif</span><span>.wav</span><span>.iso</span><span>.xyz</span><span>.apk</span>
@@ -91,35 +127,84 @@
       </div>
     </section>
 
-    <section class="files">
+    <section class="files" id="files-section">
       <div class="files-head">
-        <h2><span class="idx">02</span> File terbaru</h2>
+        <h2><span class="idx">02</span> File kamu</h2>
         <button type="button" class="btn ghost" id="refresh-btn">Muat ulang</button>
       </div>
 
-      <div class="empty hidden" id="empty-state">
-        <p>Belum ada file. Upload sesuatu dulu.</p>
+      <div class="auth-gate" id="auth-gate">
+        <div class="auth-card">
+          <p class="auth-title">Daftar file dilindungi API key</p>
+          <p class="auth-desc">File terbaru bersifat privat. Masukkan API key (lihat log server) untuk melihat &amp; mengelola file.</p>
+          <form class="auth-form" id="auth-form">
+            <input type="password" id="token-input" class="mini-input grow" placeholder="API key…" autocomplete="off" />
+            <button type="submit" class="btn acid">Simpan</button>
+            <button type="button" class="btn ghost" id="auth-clear" title="Hapus key tersimpan">Reset</button>
+          </form>
+          <p class="auth-hint">Key disimpan lokal di browser kamu, dikirim sebagai header <code>x-api-token</code>.</p>
+        </div>
       </div>
 
-      <ul class="file-list hidden" id="file-list"></ul>
+      <div class="dashboard hidden" id="dashboard">
+        <div class="stats-row" id="stats-row">
+          <div class="stat-card"><span class="stat-label">File</span><strong id="stat-files">—</strong></div>
+          <div class="stat-card"><span class="stat-label">Terpakai</span><strong id="stat-storage">—</strong></div>
+          <div class="stat-card"><span class="stat-label">Upload</span><strong id="stat-uploads">—</strong></div>
+          <div class="stat-card"><span class="stat-label">Unduhan</span><strong id="stat-downloads">—</strong></div>
+        </div>
+
+        <div class="toolbar">
+          <input type="search" id="search-input" class="mini-input grow" placeholder="Cari nama file…" />
+          <select id="filter-type" class="ttl-select soft">
+            <option value="">Semua tipe</option>
+            <option value="image">Gambar</option>
+            <option value="video">Video</option>
+            <option value="audio">Audio</option>
+            <option value="text">Teks / Code</option>
+            <option value="other">Lainnya</option>
+          </select>
+          <select id="sort-by" class="ttl-select soft">
+            <option value="new">Terbaru</option>
+            <option value="old">Terlama</option>
+            <option value="name">Nama A–Z</option>
+            <option value="size">Terbesar</option>
+          </select>
+        </div>
+
+        <div class="empty hidden" id="empty-state">
+          <p>Belum ada file. Upload sesuatu dulu.</p>
+        </div>
+
+        <ul class="file-list hidden" id="file-list"></ul>
+      </div>
     </section>
   </main>
 
   <footer class="foot">
     <div class="foot-brand">
       <img src="/favicon.svg" width="22" height="22" alt="" />
-      <span>fruatre<b>cdn</b></span>
+      <span>Fruatre<b>Cdn</b></span>
     </div>
-    <p>Layanan sementara · file bisa kapan saja dibersihkan</p>
-    <p class="foot-dim"><code>/healthz</code> · <code>POST /api/upload</code> · <code>GET /api/files</code></p>
+    <p>Layanan sementara · file expired otomatis dibersihkan</p>
+    <p class="foot-dim">
+      <a href="/api/docs" target="_blank" rel="noopener"><code>/api/docs</code></a> ·
+      <code>/healthz</code> ·
+      <code>POST /api/upload</code>
+    </p>
   </footer>
 
   <template id="file-row-tpl">
     <li class="file-row">
+      <div class="file-thumb" data-thumb hidden><img alt="" /></div>
       <div class="file-icon" data-icon></div>
       <div class="file-info">
         <p class="file-name" data-name></p>
-        <p class="file-meta"><span data-size></span> · <span data-time></span> · <span data-type></span></p>
+        <p class="file-meta">
+          <span data-size></span> · <span data-time></span> · <span data-type></span>
+          · <span class="file-exp" data-exp></span>
+          · <span data-dl></span>
+        </p>
       </div>
       <div class="file-actions">
         <button type="button" class="btn small" data-copy>Salin URL</button>
