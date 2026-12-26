@@ -6,13 +6,18 @@ const dns = require("dns");
 const fs = require("fs");
 const fsp = require("fs/promises");
 const net = require("net");
+const os = require("os");
 const path = require("path");
 
 const app = express();
 
+const IS_VERCEL = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION);
+const HAS_BLOB = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const DATA_DIR =
+  process.env.DATA_DIR || (IS_VERCEL ? path.join(os.tmpdir(), "fruatre-cdn") : path.join(__dirname, "data"));
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const META_FILE = path.join(DATA_DIR, "meta.json");
 const STATS_FILE = path.join(DATA_DIR, "stats.json");
@@ -25,8 +30,8 @@ const UPLOAD_RATE_MAX = Number(process.env.UPLOAD_RATE_MAX || 30);
 const UPLOAD_RATE_WINDOW_MS = Number(process.env.UPLOAD_RATE_WINDOW_MS || 10 * 60 * 1000);
 
 // TTL file:
-// - file < 500MB  → maks 7 hari (604800 detik)
-// - file >= 500MB → maks 2 menit (120 detik)
+// - file < 500MB  -> maks 7 hari (604800 detik)
+// - file >= 500MB -> maks 2 menit (120 detik)
 const HARD_CAP_SECONDS = 120;
 const BIG_FILE_BYTES = 500 * 1024 * 1024;
 const MAX_TTL_SECONDS = Math.min(
@@ -38,15 +43,38 @@ const DEFAULT_TTL_SECONDS = Math.min(
   MAX_TTL_SECONDS
 );
 
+const BLOB_PREFIX = "fruatre-cdn";
+const BLOB_META_PREFIX = `${BLOB_PREFIX}/meta/`;
+const BLOB_UPLOAD_PREFIX = `${BLOB_PREFIX}/uploads/`;
+const BLOB_STATS_PATH = `${BLOB_PREFIX}/stats.json`;
+
+let blobClient = null;
+let blobClientHelpers = null;
+function getBlob() {
+  if (!blobClient) blobClient = require("@vercel/blob");
+  return blobClient;
+}
+function getBlobClientHelpers() {
+  if (!blobClientHelpers) blobClientHelpers = require("@vercel/blob/client");
+  return blobClientHelpers;
+}
+
+function ensureDataDirs() {
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+}
+
 function maxTtlForSize(sizeBytes) {
   return sizeBytes >= BIG_FILE_BYTES ? Math.min(HARD_CAP_SECONDS, MAX_TTL_SECONDS) : MAX_TTL_SECONDS;
 }
 
 // AUTH_TOKEN wajib untuk list/delete/stats. Default: "anjay".
 let AUTH_TOKEN = (process.env.AUTH_TOKEN || "").trim() || "anjay";
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-try { fs.writeFileSync(TOKEN_FILE, AUTH_TOKEN, { mode: 0o600 }); } catch {}
+ensureDataDirs();
+try {
+  fs.writeFileSync(TOKEN_FILE, AUTH_TOKEN, { mode: 0o600 });
+} catch {}
 console.log(`[auth] API key: ${AUTH_TOKEN}`);
+console.log(`[storage] mode=${HAS_BLOB ? "vercel-blob" : IS_VERCEL ? "tmp" : "disk"} dir=${DATA_DIR}`);
 
 function loadJson(file, fallback) {
   try {
@@ -57,14 +85,124 @@ function loadJson(file, fallback) {
 }
 
 function saveJson(file, data) {
+  ensureDataDirs();
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
 }
 
-const loadMeta = () => loadJson(META_FILE, {});
-const saveMeta = (meta) => saveJson(META_FILE, meta);
-const loadStats = () =>
-  Object.assign({ totalUploads: 0, totalDownloads: 0, bandwidthBytes: 0 }, loadJson(STATS_FILE, {}));
-const saveStats = (stats) => saveJson(STATS_FILE, stats);
+async function listAllBlobs(prefix) {
+  const { list } = getBlob();
+  const blobs = [];
+  let cursor;
+  do {
+    const res = await list({ prefix, cursor, limit: 1000 });
+    blobs.push(...res.blobs);
+    cursor = res.hasMore ? res.cursor : undefined;
+  } while (cursor);
+  return blobs;
+}
+
+async function fetchJsonNoCache(url, fallback) {
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return fallback;
+    return await res.json();
+  } catch {
+    return fallback;
+  }
+}
+
+async function readMeta() {
+  if (!HAS_BLOB) return loadJson(META_FILE, {});
+  const blobs = await listAllBlobs(BLOB_META_PREFIX);
+  const entries = await Promise.all(
+    blobs.map(async (b) => {
+      const rec = await fetchJsonNoCache(b.url, null);
+      return rec && rec.id ? [rec.id, rec] : null;
+    })
+  );
+  const meta = {};
+  for (const item of entries) {
+    if (item) meta[item[0]] = item[1];
+  }
+  return meta;
+}
+
+async function getMetaRecord(id) {
+  if (!HAS_BLOB) return loadJson(META_FILE, {})[id] || null;
+  const { list } = getBlob();
+  const pathname = `${BLOB_META_PREFIX}${id}.json`;
+  const res = await list({ prefix: pathname, limit: 1 });
+  const match = res.blobs.find((b) => b.pathname === pathname);
+  if (!match) return null;
+  return await fetchJsonNoCache(match.url, null);
+}
+
+async function writeMetaRecord(record) {
+  if (!HAS_BLOB) {
+    const meta = loadJson(META_FILE, {});
+    meta[record.id] = record;
+    saveJson(META_FILE, meta);
+    return record;
+  }
+  const { put } = getBlob();
+  const uploaded = await put(`${BLOB_META_PREFIX}${record.id}.json`, JSON.stringify(record), {
+    access: "public",
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: "application/json",
+    cacheControlMaxAge: 60,
+  });
+  record.metaUrl = uploaded.url;
+  return record;
+}
+
+async function deleteStoredRecord(record) {
+  if (!record) return;
+  if (!HAS_BLOB) {
+    try {
+      await fsp.unlink(path.join(UPLOAD_DIR, record.stored));
+    } catch {}
+    const meta = loadJson(META_FILE, {});
+    delete meta[record.id];
+    saveJson(META_FILE, meta);
+    return;
+  }
+  const { del } = getBlob();
+  const urls = [record.blobUrl, record.metaUrl].filter(Boolean);
+  if (urls.length) {
+    try {
+      await del(urls);
+    } catch {}
+  }
+}
+
+async function readStats() {
+  const defaults = { totalUploads: 0, totalDownloads: 0, bandwidthBytes: 0 };
+  if (!HAS_BLOB) return Object.assign(defaults, loadJson(STATS_FILE, {}));
+  const { list } = getBlob();
+  const res = await list({ prefix: BLOB_STATS_PATH, limit: 1 });
+  const match = res.blobs.find((b) => b.pathname === BLOB_STATS_PATH);
+  if (!match) return defaults;
+  return Object.assign(defaults, await fetchJsonNoCache(match.url, {}));
+}
+
+async function updateStats(mutator) {
+  const stats = await readStats();
+  mutator(stats);
+  if (!HAS_BLOB) {
+    saveJson(STATS_FILE, stats);
+    return stats;
+  }
+  const { put } = getBlob();
+  await put(BLOB_STATS_PATH, JSON.stringify(stats), {
+    access: "public",
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: "application/json",
+    cacheControlMaxAge: 60,
+  });
+  return stats;
+}
 
 function requireAuth(req, res, next) {
   const token = req.get("x-api-token") || req.query.token || "";
@@ -92,12 +230,6 @@ function rateLimit(max, windowMs) {
     next();
   };
 }
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, b] of rateBuckets) {
-    if (now - b.start >= UPLOAD_RATE_WINDOW_MS) rateBuckets.delete(ip);
-  }
-}, 60 * 1000);
 
 function sanitizeFilename(name) {
   const base = path.basename(String(name || "file")).replace(/[^\w.\-]+/g, "_");
@@ -154,21 +286,38 @@ function usageBytes(meta) {
   return Object.values(meta).reduce((sum, f) => sum + (f.size || 0), 0);
 }
 
+let lastSweepAt = 0;
 async function sweepExpired() {
-  const meta = loadMeta();
-  let changed = false;
+  lastSweepAt = Date.now();
+  const meta = await readMeta();
   for (const [id, rec] of Object.entries(meta)) {
     if (rec.expiresAt && Date.parse(rec.expiresAt) <= Date.now()) {
-      try { await fsp.unlink(path.join(UPLOAD_DIR, rec.stored)); } catch {}
-      delete meta[id];
-      changed = true;
+      await deleteStoredRecord(rec);
       console.log(`expired: ${id} (${rec.filename})`);
     }
   }
-  if (changed) saveMeta(meta);
 }
-setInterval(sweepExpired, 5 * 60 * 1000);
-sweepExpired();
+
+async function maybeSweep() {
+  if (Date.now() - lastSweepAt < 60 * 1000) return;
+  try {
+    await sweepExpired();
+  } catch {}
+}
+
+if (!IS_VERCEL) {
+  setInterval(() => {
+    const now = Date.now();
+    for (const [ip, b] of rateBuckets) {
+      if (now - b.start >= UPLOAD_RATE_WINDOW_MS) rateBuckets.delete(ip);
+    }
+  }, 60 * 1000).unref();
+
+  setInterval(() => {
+    sweepExpired().catch(() => {});
+  }, 5 * 60 * 1000).unref();
+  sweepExpired().catch(() => {});
+}
 
 // --- SSRF guard untuk upload-via-URL ---
 function isPrivateIp(ip) {
@@ -218,6 +367,7 @@ async function assertSafeUrl(rawUrl) {
 }
 
 async function downloadToTemp(url) {
+  ensureDataDirs();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30_000);
   try {
@@ -239,7 +389,11 @@ async function downloadToTemp(url) {
     const star = /filename\*=UTF-8''([^;]+)/i.exec(cd);
     const plain = /filename="?([^";]+)"?/i.exec(cd);
     let remoteName = "";
-    try { remoteName = decodeURIComponent(star?.[1] || plain?.[1] || ""); } catch { remoteName = ""; }
+    try {
+      remoteName = decodeURIComponent(star?.[1] || plain?.[1] || "");
+    } catch {
+      remoteName = "";
+    }
     return { tmp, id, size: buf.length, mimetype: ctype, remoteName, finalUrl: url };
   } finally {
     clearTimeout(timer);
@@ -258,6 +412,9 @@ app.get("/healthz", (_req, res) => {
     ok: true,
     service: "fruatre-cdn",
     uptime: Math.round(process.uptime()),
+    storage: HAS_BLOB ? "vercel-blob" : IS_VERCEL ? "tmp" : "disk",
+    directBlobUpload: HAS_BLOB,
+    vercel: IS_VERCEL,
     maxFileSize: MAX_FILE_SIZE,
     defaultTtlSeconds: DEFAULT_TTL_SECONDS,
     maxTtlSeconds: MAX_TTL_SECONDS,
@@ -296,7 +453,14 @@ app.get("/api/docs", (_req, res) => {
 
 // --- upload ---
 const storage = multer.diskStorage({
-  destination: UPLOAD_DIR,
+  destination: (_req, _file, cb) => {
+    try {
+      ensureDataDirs();
+      cb(null, UPLOAD_DIR);
+    } catch (err) {
+      cb(err);
+    }
+  },
   filename: (_req, file, cb) => {
     const id = crypto.randomBytes(8).toString("hex");
     cb(null, id + extFrom(sanitizeFilename(file.originalname)));
@@ -308,17 +472,25 @@ const upload = multer({
   limits: { fileSize: MAX_FILE_SIZE },
 });
 
-async function finalizeUpload(opts, res, { stored, filename, mimetype, size }) {
+async function finalizeUpload(opts, res, { stored, filename, mimetype, size, localPath }) {
   const { origin, ttlSeconds, name: customName } = opts;
-  const meta = loadMeta();
-  const live = Object.values(meta).filter((f) => !isExpired(f));
-  if (MAX_FILES > 0 && live.length >= MAX_FILES) {
-    try { await fsp.unlink(path.join(UPLOAD_DIR, stored)); } catch {}
-    return res.status(400).json({ error: `Jumlah file maksimal ${MAX_FILES}` });
-  }
-  if (MAX_STORAGE_BYTES > 0 && usageBytes(live) + size > MAX_STORAGE_BYTES) {
-    try { await fsp.unlink(path.join(UPLOAD_DIR, stored)); } catch {}
-    return res.status(400).json({ error: "Quota penyimpanan penuh" });
+  const diskPath = localPath || path.join(UPLOAD_DIR, stored);
+
+  if (MAX_FILES > 0 || MAX_STORAGE_BYTES > 0) {
+    const meta = await readMeta();
+    const live = Object.values(meta).filter((f) => !isExpired(f));
+    if (MAX_FILES > 0 && live.length >= MAX_FILES) {
+      try {
+        await fsp.unlink(diskPath);
+      } catch {}
+      return res.status(400).json({ error: `Jumlah file maksimal ${MAX_FILES}` });
+    }
+    if (MAX_STORAGE_BYTES > 0 && usageBytes(live) + size > MAX_STORAGE_BYTES) {
+      try {
+        await fsp.unlink(diskPath);
+      } catch {}
+      return res.status(400).json({ error: "Quota penyimpanan penuh" });
+    }
   }
 
   const ttlSec = clampTtl(ttlSeconds, size);
@@ -331,22 +503,152 @@ async function finalizeUpload(opts, res, { stored, filename, mimetype, size }) {
     ttlSeconds: ttlSec,
   });
   record.url = `${origin}/f/${record.id}/${encodeURIComponent(record.filename)}`;
-  meta[record.id] = record;
-  saveMeta(meta);
 
-  const stats = loadStats();
-  stats.totalUploads += 1;
-  saveStats(stats);
+  if (HAS_BLOB) {
+    const { put } = getBlob();
+    const buf = await fsp.readFile(diskPath);
+    try {
+      await fsp.unlink(diskPath);
+    } catch {}
+    const uploaded = await put(`${BLOB_UPLOAD_PREFIX}${stored}`, buf, {
+      access: "public",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: record.mimetype,
+      cacheControlMaxAge: Math.max(60, Math.min(ttlSec, 31536000)),
+    });
+    record.blobUrl = uploaded.url;
+  }
+
+  await writeMetaRecord(record);
+  await updateStats((stats) => {
+    stats.totalUploads += 1;
+  });
 
   res.status(201).json(record);
 }
 
+app.post("/api/blob/token", rateLimit(UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW_MS), async (req, res) => {
+  if (!HAS_BLOB) {
+    return res.status(400).json({ error: "Vercel Blob belum aktif (set BLOB_READ_WRITE_TOKEN)" });
+  }
+  try {
+    const { filename, size, contentType, ttlSeconds, name } = req.body || {};
+    const fileSize = Number(size);
+    if (!filename || !Number.isFinite(fileSize) || fileSize < 0) {
+      return res.status(400).json({ error: "Metadata file tidak valid" });
+    }
+    if (fileSize > MAX_FILE_SIZE) {
+      return res.status(400).json({
+        error: `File melebihi batas ${(MAX_FILE_SIZE / (1024 * 1024)).toFixed(0)} MB`,
+      });
+    }
+
+    if (MAX_FILES > 0 || MAX_STORAGE_BYTES > 0) {
+      const meta = await readMeta();
+      const live = Object.values(meta).filter((f) => !isExpired(f));
+      if (MAX_FILES > 0 && live.length >= MAX_FILES) {
+        return res.status(400).json({ error: `Jumlah file maksimal ${MAX_FILES}` });
+      }
+      if (MAX_STORAGE_BYTES > 0 && usageBytes(live) + fileSize > MAX_STORAGE_BYTES) {
+        return res.status(400).json({ error: "Quota penyimpanan penuh" });
+      }
+    }
+
+    const id = crypto.randomBytes(8).toString("hex");
+    const origName = sanitizeFilename(filename);
+    const customBase = name ? sanitizeFilename(name) : origName;
+    const finalFilename = extFrom(customBase) ? customBase : customBase + extFrom(origName);
+    const stored = id + extFrom(finalFilename);
+    const pathname = `${BLOB_UPLOAD_PREFIX}${stored}`;
+    const ttlSec = clampTtl(ttlSeconds, fileSize);
+    const mimetype = String(contentType || "application/octet-stream").split(";")[0].trim() || "application/octet-stream";
+
+    const { generateClientTokenFromReadWriteToken } = getBlobClientHelpers();
+    const clientToken = await generateClientTokenFromReadWriteToken({
+      pathname,
+      maximumSizeInBytes: MAX_FILE_SIZE,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      cacheControlMaxAge: Math.max(60, Math.min(ttlSec, 31536000)),
+      validUntil: Date.now() + 30 * 60 * 1000,
+    });
+
+    res.json({
+      clientToken,
+      id,
+      stored,
+      pathname,
+      filename: finalFilename,
+      mimetype,
+      size: fileSize,
+      ttlSeconds: ttlSec,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Gagal membuat token upload" });
+  }
+});
+
+app.post("/api/blob/complete", async (req, res) => {
+  if (!HAS_BLOB) {
+    return res.status(400).json({ error: "Vercel Blob belum aktif (set BLOB_READ_WRITE_TOKEN)" });
+  }
+  try {
+    const { id, stored, filename, ttlSeconds, blobUrl } = req.body || {};
+    if (!/^[a-f0-9]{16}$/.test(String(id || "")) || !String(stored || "").startsWith(String(id)) || !blobUrl) {
+      return res.status(400).json({ error: "Payload penyelesaian upload tidak valid" });
+    }
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(String(blobUrl));
+    } catch {
+      return res.status(400).json({ error: "URL blob tidak valid" });
+    }
+    if (parsedUrl.protocol !== "https:") {
+      return res.status(400).json({ error: "URL blob tidak valid" });
+    }
+
+    const { head } = getBlob();
+    const info = await head(parsedUrl.toString());
+    if (info.pathname !== `${BLOB_UPLOAD_PREFIX}${stored}`) {
+      return res.status(400).json({ error: "Pathname blob tidak sesuai" });
+    }
+    if (info.size > MAX_FILE_SIZE) {
+      return res.status(400).json({
+        error: `File melebihi batas ${(MAX_FILE_SIZE / (1024 * 1024)).toFixed(0)} MB`,
+      });
+    }
+
+    const ttlSec = clampTtl(ttlSeconds, info.size);
+    const record = makeRecord(null, {
+      stored,
+      filename: sanitizeFilename(filename || stored),
+      mimetype: info.contentType || "application/octet-stream",
+      size: info.size,
+      ttlSeconds: ttlSec,
+    });
+    record.id = id;
+    record.blobUrl = info.url;
+    record.url = `${reqOrigin(req)}/f/${record.id}/${encodeURIComponent(record.filename)}`;
+
+    await writeMetaRecord(record);
+    await updateStats((stats) => {
+      stats.totalUploads += 1;
+    });
+
+    res.status(201).json(record);
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Gagal menyelesaikan upload" });
+  }
+});
+
 app.post("/api/upload", rateLimit(UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW_MS), (req, res) => {
   upload.single("file")(req, res, async (err) => {
     if (err) {
-      const msg = err.code === "LIMIT_FILE_SIZE"
-        ? `File melebihi batas ${(MAX_FILE_SIZE / (1024 * 1024)).toFixed(0)} MB`
-        : err.message || "Gagal mengunggah file";
+      const msg =
+        err.code === "LIMIT_FILE_SIZE"
+          ? `File melebihi batas ${(MAX_FILE_SIZE / (1024 * 1024)).toFixed(0)} MB`
+          : err.message || "Gagal mengunggah file";
       return res.status(400).json({ error: msg });
     }
     if (!req.file) return res.status(400).json({ error: "Tidak ada file" });
@@ -359,25 +661,32 @@ app.post("/api/upload", rateLimit(UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW_MS), (req,
           filename: req.file.originalname,
           mimetype: req.file.mimetype,
           size: req.file.size,
+          localPath: req.file.path,
         }
       );
     } catch (e) {
+      try {
+        await fsp.unlink(req.file.path);
+      } catch {}
       res.status(500).json({ error: e.message || "Gagal menyimpan file" });
     }
   });
 });
 
 app.post("/api/fetch", rateLimit(UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW_MS), async (req, res) => {
+  let got = null;
   try {
     const { url, ttlSeconds, name } = req.body || {};
     if (!url) return res.status(400).json({ error: "Field url wajib diisi" });
     await assertSafeUrl(String(url));
-    const got = await downloadToTemp(String(url));
+    got = await downloadToTemp(String(url));
     const base = name
       ? sanitizeFilename(name)
       : sanitizeFilename(got.remoteName || path.basename(new URL(url).pathname) || `file${extFrom(got.remoteName)}`);
     const finalStored = `${got.id}${extFrom(base) || ".bin"}`;
-    await fsp.rename(got.tmp, path.join(UPLOAD_DIR, finalStored));
+    const finalPath = path.join(UPLOAD_DIR, finalStored);
+    await fsp.rename(got.tmp, finalPath);
+    got.tmp = finalPath;
     await finalizeUpload(
       { origin: reqOrigin(req), ttlSeconds: pickTtl({ ttlSeconds, ttlHours: req.body?.ttlHours }, got.size), name: base },
       res,
@@ -386,16 +695,23 @@ app.post("/api/fetch", rateLimit(UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW_MS), async 
         filename: base,
         mimetype: got.mimetype,
         size: got.size,
+        localPath: finalPath,
       }
     );
   } catch (e) {
+    if (got?.tmp) {
+      try {
+        await fsp.unlink(got.tmp);
+      } catch {}
+    }
     res.status(400).json({ error: e.message || "Gagal mengambil URL" });
   }
 });
 
 // --- file management (auth wajib) ---
-app.get("/api/files", requireAuth, (_req, res) => {
-  const meta = loadMeta();
+app.get("/api/files", requireAuth, async (_req, res) => {
+  if (IS_VERCEL) await maybeSweep();
+  const meta = await readMeta();
   const list = Object.values(meta)
     .filter((f) => !isExpired(f))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
@@ -407,26 +723,23 @@ app.get("/api/files", requireAuth, (_req, res) => {
   });
 });
 
-app.get("/api/files/:id", requireAuth, (req, res) => {
-  const record = loadMeta()[req.params.id];
+app.get("/api/files/:id", requireAuth, async (req, res) => {
+  const record = await getMetaRecord(req.params.id);
   if (!record || isExpired(record)) return res.status(404).json({ error: "File tidak ditemukan" });
   res.json(record);
 });
 
 app.delete("/api/files/:id", requireAuth, async (req, res) => {
-  const meta = loadMeta();
-  const record = meta[req.params.id];
+  const record = await getMetaRecord(req.params.id);
   if (!record) return res.status(404).json({ error: "File tidak ditemukan" });
-  try { await fsp.unlink(path.join(UPLOAD_DIR, record.stored)); } catch {}
-  delete meta[record.id];
-  saveMeta(meta);
+  await deleteStoredRecord(record);
   res.json({ ok: true });
 });
 
-app.get("/api/stats", requireAuth, (_req, res) => {
-  const meta = loadMeta();
+app.get("/api/stats", requireAuth, async (_req, res) => {
+  const meta = await readMeta();
   const live = Object.values(meta).filter((f) => !isExpired(f));
-  const stats = loadStats();
+  const stats = await readStats();
   res.json({
     files: live.length,
     storageBytes: usageBytes(live),
@@ -443,21 +756,11 @@ app.get("/api/stats", requireAuth, (_req, res) => {
 
 // --- serve file (publik) ---
 async function serveFile(req, res) {
-  const meta = loadMeta();
-  const record = meta[req.params.id];
+  const record = await getMetaRecord(req.params.id);
   if (!record) return res.status(404).send("Not found");
   if (isExpired(record)) {
-    try { await fsp.unlink(path.join(UPLOAD_DIR, record.stored)); } catch {}
-    delete meta[record.id];
-    saveMeta(meta);
+    await deleteStoredRecord(record);
     return res.status(410).send("File sudah kedaluwarsa");
-  }
-
-  const filePath = path.join(UPLOAD_DIR, record.stored);
-  try {
-    await fsp.access(filePath, fs.constants.R_OK);
-  } catch {
-    return res.status(404).send("Not found");
   }
 
   const remainingSec = Math.max(0, Math.floor((Date.parse(record.expiresAt) - Date.now()) / 1000));
@@ -465,12 +768,25 @@ async function serveFile(req, res) {
   // hitung bandwidth + unduhan hanya untuk request awal (bukan lanjutan range)
   const rangeHdr = req.headers.range || "";
   if (!rangeHdr || /^bytes=0-/.test(rangeHdr)) {
-    const stats = loadStats();
-    stats.totalDownloads += 1;
-    stats.bandwidthBytes += record.size;
-    saveStats(stats);
-    meta[record.id].downloads = (meta[record.id].downloads || 0) + 1;
-    saveMeta(meta);
+    await updateStats((stats) => {
+      stats.totalDownloads += 1;
+      stats.bandwidthBytes += record.size;
+    });
+    record.downloads = (record.downloads || 0) + 1;
+    await writeMetaRecord(record);
+  }
+
+  if (HAS_BLOB && record.blobUrl) {
+    res.setHeader("Cache-Control", `public, max-age=${Math.min(remainingSec, 31536000)}`);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    return res.redirect(302, record.blobUrl);
+  }
+
+  const filePath = path.join(UPLOAD_DIR, record.stored);
+  try {
+    await fsp.access(filePath, fs.constants.R_OK);
+  } catch {
+    return res.status(404).send("Not found");
   }
 
   res.setHeader("Content-Type", record.mimetype || "application/octet-stream");
@@ -493,12 +809,20 @@ app.get("/admin", (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
 
+app.get(["/favicon.ico", "/favicon.png"], (_req, res) => {
+  res.sendFile(path.join(__dirname, "public", "favicon.svg"));
+});
+
 app.use(express.static(path.join(__dirname, "public"), { index: "index.html", maxAge: 0, etag: true, lastModified: true }));
 
 app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err.message || "Internal server error" });
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`FruatreCdn jalan di http://localhost:${PORT}`);
-});
+if (!IS_VERCEL && require.main === module) {
+  app.listen(PORT, HOST, () => {
+    console.log(`FruatreCdn jalan di http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;

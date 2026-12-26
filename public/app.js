@@ -151,8 +151,70 @@ async function copyText(text) {
   }
 }
 
+let directBlobUpload = false;
+let blobPutFn = null;
+
+async function getBlobPut() {
+  if (!blobPutFn) {
+    const mod = await import("/vendor/blob-client.js");
+    blobPutFn = mod.put;
+  }
+  return blobPutFn;
+}
+
 /* upload */
-function uploadFile(file) {
+async function uploadViaBlob(file) {
+  progressBar.style.width = "0%";
+  progressText.textContent = `Menyiapkan upload ${file.name}…`;
+
+  const ttlSeconds = ttlSelect ? Number(ttlSelect.value) : 604800;
+  const custom = customName && customName.value.trim() ? customName.value.trim() : undefined;
+
+  const tokRes = await fetch("/api/blob/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      filename: file.name,
+      size: file.size,
+      contentType: file.type || "application/octet-stream",
+      ttlSeconds,
+      name: custom,
+    }),
+  });
+  const tok = await tokRes.json().catch(() => ({}));
+  if (!tokRes.ok) throw new Error(tok.error || `Gagal menyiapkan upload (${tokRes.status})`);
+
+  const put = await getBlobPut();
+  const blob = await put(tok.pathname, file, {
+    access: "public",
+    token: tok.clientToken,
+    contentType: tok.mimetype,
+    multipart: file.size > 4 * 1024 * 1024,
+    onUploadProgress(ev) {
+      const pct = Math.round(ev.percentage || 0);
+      progressBar.style.width = `${pct}%`;
+      progressText.textContent = `Mengunggah ${file.name} — ${pct}%`;
+    },
+  });
+
+  progressText.textContent = `Menyimpan metadata ${file.name}…`;
+  const doneRes = await fetch("/api/blob/complete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: tok.id,
+      stored: tok.stored,
+      filename: tok.filename,
+      ttlSeconds: tok.ttlSeconds,
+      blobUrl: blob.url,
+    }),
+  });
+  const record = await doneRes.json().catch(() => ({}));
+  if (!doneRes.ok) throw new Error(record.error || `Gagal menyelesaikan upload (${doneRes.status})`);
+  return record;
+}
+
+function uploadViaServer(file) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const form = new FormData();
@@ -173,11 +235,23 @@ function uploadFile(file) {
         const data = JSON.parse(xhr.responseText);
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
         else reject(new Error(data.error || `Upload gagal (${xhr.status})`));
-      } catch { reject(new Error(`Upload gagal (${xhr.status})`)); }
+      } catch {
+        if (xhr.status === 413) {
+          reject(new Error("Server Vercel butuh BLOB_READ_WRITE_TOKEN agar upload langsung hingga 500 MB tidak terkena batas 4.5 MB."));
+        } else {
+          reject(new Error(`Upload gagal (${xhr.status})`));
+        }
+      }
     };
     xhr.onerror = () => reject(new Error("Koneksi terputus"));
     xhr.send(form);
   });
+}
+
+async function uploadFile(file) {
+  await healthReady;
+  if (directBlobUpload) return uploadViaBlob(file);
+  return uploadViaServer(file);
 }
 
 async function handleFiles(files) {
@@ -256,6 +330,7 @@ async function checkHealth() {
   try {
     const res = await fetch("/healthz");
     const data = await res.json();
+    directBlobUpload = Boolean(data.directBlobUpload);
     healthPill.textContent = data.ok ? "operational" : "degraded";
     healthPill.classList.toggle("ok", !!data.ok);
     healthPill.classList.toggle("bad", !data.ok);
@@ -275,5 +350,5 @@ async function checkHealth() {
   }
 }
 
-checkHealth();
+const healthReady = checkHealth();
 setInterval(checkHealth, 30000);
