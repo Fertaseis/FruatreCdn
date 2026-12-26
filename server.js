@@ -11,8 +11,20 @@ const path = require("path");
 
 const app = express();
 
+function resolveBlobToken() {
+  const direct = (process.env.BLOB_READ_WRITE_TOKEN || "").trim().replace(/^["']|["']$/g, "");
+  if (direct) return direct;
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!k.toUpperCase().endsWith("_READ_WRITE_TOKEN")) continue;
+    const val = String(v || "").trim().replace(/^["']|["']$/g, "");
+    if (val.startsWith("vercel_blob_rw_")) return val;
+  }
+  return "";
+}
+
 const IS_VERCEL = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION);
-const HAS_BLOB = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+const BLOB_TOKEN = resolveBlobToken();
+const HAS_BLOB = Boolean(BLOB_TOKEN);
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -94,7 +106,7 @@ async function listAllBlobs(prefix) {
   const blobs = [];
   let cursor;
   do {
-    const res = await list({ prefix, cursor, limit: 1000 });
+    const res = await list({ token: BLOB_TOKEN, prefix, cursor, limit: 1000 });
     blobs.push(...res.blobs);
     cursor = res.hasMore ? res.cursor : undefined;
   } while (cursor);
@@ -131,7 +143,7 @@ async function getMetaRecord(id) {
   if (!HAS_BLOB) return loadJson(META_FILE, {})[id] || null;
   const { list } = getBlob();
   const pathname = `${BLOB_META_PREFIX}${id}.json`;
-  const res = await list({ prefix: pathname, limit: 1 });
+  const res = await list({ token: BLOB_TOKEN, prefix: pathname, limit: 1 });
   const match = res.blobs.find((b) => b.pathname === pathname);
   if (!match) return null;
   return await fetchJsonNoCache(match.url, null);
@@ -146,6 +158,7 @@ async function writeMetaRecord(record) {
   }
   const { put } = getBlob();
   const uploaded = await put(`${BLOB_META_PREFIX}${record.id}.json`, JSON.stringify(record), {
+    token: BLOB_TOKEN,
     access: "public",
     addRandomSuffix: false,
     allowOverwrite: true,
@@ -171,7 +184,7 @@ async function deleteStoredRecord(record) {
   const urls = [record.blobUrl, record.metaUrl].filter(Boolean);
   if (urls.length) {
     try {
-      await del(urls);
+      await del(urls, { token: BLOB_TOKEN });
     } catch {}
   }
 }
@@ -180,7 +193,7 @@ async function readStats() {
   const defaults = { totalUploads: 0, totalDownloads: 0, bandwidthBytes: 0 };
   if (!HAS_BLOB) return Object.assign(defaults, loadJson(STATS_FILE, {}));
   const { list } = getBlob();
-  const res = await list({ prefix: BLOB_STATS_PATH, limit: 1 });
+  const res = await list({ token: BLOB_TOKEN, prefix: BLOB_STATS_PATH, limit: 1 });
   const match = res.blobs.find((b) => b.pathname === BLOB_STATS_PATH);
   if (!match) return defaults;
   return Object.assign(defaults, await fetchJsonNoCache(match.url, {}));
@@ -195,6 +208,7 @@ async function updateStats(mutator) {
   }
   const { put } = getBlob();
   await put(BLOB_STATS_PATH, JSON.stringify(stats), {
+    token: BLOB_TOKEN,
     access: "public",
     addRandomSuffix: false,
     allowOverwrite: true,
@@ -408,6 +422,7 @@ app.set("trust proxy", true);
 
 // --- API publik ringan ---
 app.get("/healthz", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   res.json({
     ok: true,
     service: "fruatre-cdn",
@@ -415,6 +430,8 @@ app.get("/healthz", (_req, res) => {
     storage: HAS_BLOB ? "vercel-blob" : IS_VERCEL ? "tmp" : "disk",
     directBlobUpload: HAS_BLOB,
     vercel: IS_VERCEL,
+    vercelEnv: process.env.VERCEL_ENV || null,
+    blobEnvKeys: Object.keys(process.env).filter((k) => k.toUpperCase().includes("BLOB")),
     maxFileSize: MAX_FILE_SIZE,
     defaultTtlSeconds: DEFAULT_TTL_SECONDS,
     maxTtlSeconds: MAX_TTL_SECONDS,
@@ -511,6 +528,7 @@ async function finalizeUpload(opts, res, { stored, filename, mimetype, size, loc
       await fsp.unlink(diskPath);
     } catch {}
     const uploaded = await put(`${BLOB_UPLOAD_PREFIX}${stored}`, buf, {
+      token: BLOB_TOKEN,
       access: "public",
       addRandomSuffix: false,
       allowOverwrite: true,
@@ -566,6 +584,7 @@ app.post("/api/blob/token", rateLimit(UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW_MS), a
 
     const { generateClientTokenFromReadWriteToken } = getBlobClientHelpers();
     const clientToken = await generateClientTokenFromReadWriteToken({
+      token: BLOB_TOKEN,
       pathname,
       maximumSizeInBytes: MAX_FILE_SIZE,
       addRandomSuffix: false,
@@ -609,7 +628,7 @@ app.post("/api/blob/complete", async (req, res) => {
     }
 
     const { head } = getBlob();
-    const info = await head(parsedUrl.toString());
+    const info = await head(parsedUrl.toString(), { token: BLOB_TOKEN });
     if (info.pathname !== `${BLOB_UPLOAD_PREFIX}${stored}`) {
       return res.status(400).json({ error: "Pathname blob tidak sesuai" });
     }
